@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NCU SmartGo｜中大無車族 AI 智慧通勤管家（MVP Demo）</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Chart.js for Hotspot Dashboard -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Custom Tailwind Theme Config -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            navy: '#0F2747',
+            techblue: '#0078D4',
+            tealaccent: '#0D9488',
+            slatebg: '#F4F7FB',
+          },
+          fontFamily: {
+            sans: ['"Noto Sans TC"', '"Microsoft JhengHei"', 'system-ui', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    html { scroll-behavior: smooth; }
+    body { background-color: #F4F7FB; color: #1E293B; }
+    .card-shadow {
+      box-shadow: 0 4px 20px -2px rgba(15, 39, 71, 0.08), 0 2px 6px -1px rgba(15, 39, 71, 0.04);
+    }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up {
+      animation: fadeSlideUp 0.35s ease-out forwards;
+    }
+    /* Custom scrollbar for chat */
+    .chat-scroll::-webkit-scrollbar { width: 6px; }
+    .chat-scroll::-webkit-scrollbar-track { background: #F1F5F9; border-radius: 9999px; }
+    .chat-scroll::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-50 bg-navy text-white shadow-lg">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <!-- Inline SVG Logo -->
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-techblue to-tealaccent flex items-center justify-center shadow-md shrink-0">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-wide leading-tight">
+            NCU SmartGo<span class="hidden sm:inline font-normal text-slate-300">｜中大無車族 AI 智慧通勤管家</span>
+          </h1>
+          <span class="inline-block mt-0.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/15 text-teal-200 border border-white/15">
+            原型 Demo 版（前端模擬 AI 解析與即時配對）
+          </span>
+        </div>
+      </div>
+
+      <!-- Anchor Navigation -->
+      <nav class="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm">
+        <a href="#smart-input" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-techblue transition font-medium">智慧叫車配對</a>
+        <a href="#matching-pool" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-techblue transition font-medium">即時配對池</a>
+        <a href="#hotspot-dashboard" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-tealaccent transition font-medium">缺車熱點儀表板</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Toast Notification Container (replaces alert()) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- Section 1: Smart Input Panel -->
+    <section id="smart-input" class="bg-white rounded-2xl card-shadow border border-slate-200/80 overflow-hidden scroll-mt-20">
+      <div class="bg-gradient-to-r from-navy via-[#173a66] to-techblue px-5 sm:px-6 py-4 text-white flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span class="text-xs font-semibold uppercase tracking-wider text-teal-200">Step 01｜自然語言與快速需求輸入</span>
+          <h2 class="text-lg sm:text-xl font-bold mt-0.5">輸入一句話，AI 自動拆解時間、預算與最佳運具</h2>
+        </div>
+        <div class="text-xs bg-white/15 px-3 py-1 rounded-full">免 API Key・離線可 Demo</div>
+      </div>
+
+      <div class="p-5 sm:p-6 space-y-5">
+        <!-- Natural Language Input -->
+        <div>
+          <label for="nl-input" class="block text-sm font-semibold text-navy mb-2">
+            自然語言輸入（例如：「22:50 高鐵回後門，預算 150，限同性別」）
+          </label>
+          <div class="flex flex-col sm:flex-row gap-2.5">
+            <input
+              id="nl-input"
+              type="text"
+              value="22:50 高鐵回後門，預算 150，限同性別"
+              placeholder="輸入您的到站時間、路線、預算或行李需求..."
+              class="flex-1 px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-techblue focus:border-techblue text-slate-800 text-sm sm:text-base transition"
+            />
+            <button
+              id="btn-analyze"
+              type="button"
+              class="px-6 py-3 rounded-xl bg-techblue hover:bg-[#0063b1] active:scale-[0.99] text-white font-bold text-sm sm:text-base shadow-md transition flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+            >
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+              </svg>
+              AI 分析最佳方案
+            </button>
+          </div>
+
+          <!-- Quick-Fill Sample Chips -->
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <span class="text-xs font-medium text-slate-500">老師一鍵測試：</span>
+            <button type="button" class="sample-chip text-xs px-3 py-1.5 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-techblue border border-slate-200 transition cursor-pointer" data-text="22:50 高鐵回後門，預算 150，限同性別">
+              22:50 高鐵回後門，預算 150，限同性別
+            </button>
+            <button type="button" class="sample-chip text-xs px-3 py-1.5 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-techblue border border-slate-200 transition cursor-pointer" data-text="15:00 高鐵回前門，預算 50">
+              15:00 高鐵回前門，預算 50
+            </button>
+            <button type="button" class="sample-chip text-xs px-3 py-1.5 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-techblue border border-slate-200 transition cursor-pointer" data-text="23:10 中壢火車站回前門，拖大行李">
+              23:10 中壢火車站回前門，拖大行李
+            </button>
+          </div>
+        </div>
+
+        <!-- Synced Form Controls -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-3 border-t border-slate-100">
+          <div>
+            <label for="route-select" class="block text-xs font-semibold text-slate-600 mb-1">往返路線</label>
+            <select id="route-select" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-techblue text-sm">
+              <option value="hsr-back">高鐵桃園站 ↔ 中大後門</option>
+              <option value="hsr-front">高鐵桃園站 ↔ 中大前門</option>
+              <option value="zhongli-front">中壢火車站 ↔ 中大前門</option>
+            </select>
+          </div>
+          <div>
+            <label for="time-input" class="block text-xs font-semibold text-slate-600 mb-1">預計到站時間</label>
+            <input id="time-input" type="time" value="22:50" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-techblue text-sm" />
+          </div>
+          <div>
+            <label for="budget-input" class="block text-xs font-semibold text-slate-600 mb-1">單人預算上限（元）</label>
+            <input id="budget-input" type="number" min="18" max="600" value="150" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-techblue text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">偏好條件</label>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <label class="inline-flex items-center gap-1.5 text-xs bg-slate-50 px-2.5 py-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-100">
+                <input id="pref-same-gender" type="checkbox" checked class="accent-tealaccent rounded" />
+                <span>限同性別</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 text-xs bg-slate-50 px-2.5 py-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-100">
+                <input id="pref-luggage" type="checkbox" class="accent-techblue rounded" />
+                <span>有大行李</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Result & Dynamic Split -->
+    <section id="result-section" class="bg-white rounded-2xl card-shadow border border-slate-200/80 p-5 sm:p-6 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div>
+          <span class="text-xs font-semibold uppercase tracking-wider text-tealaccent">Step 02｜即時計算結果 & 動態拆帳</span>
+          <h2 class="text-lg sm:text-xl font-bold text-navy mt-0.5">AI 推薦方案與浮動車資分攤試算</h2>
+        </div>
+        <span id="parsed-summary-badge" class="text-xs font-medium px-3 py-1.5 rounded-full bg-blue-50 text-techblue border border-blue-100">
+          已解析：22:50｜高鐵桃園站 ↔ 中大後門｜預算 ≤ 150 元｜限同性別
+        </span>
+      </div>
+
+      <!-- Dynamic Status Banner (Daytime Bus vs Late Night Fallback) -->
+      <div id="mode-banner" class="rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border">
+        <!-- Populated by JS -->
+      </div>
+
+      <!-- 22:30 Gate Control & YouBike Notice -->
+      <div id="gate-notice" class="hidden rounded-xl bg-indigo-50 border border-indigo-200 p-4 flex items-start gap-3">
+        <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <div class="text-sm text-indigo-950">
+          <p class="font-bold">22:30 後校門管制車輛入校提醒</p>
+          <p class="mt-0.5 text-indigo-800">
+            計程車將於校外亮處下車，並同步顯示校門口 YouBike 即時可借車位（模擬數據：<strong>前門 9 台</strong> ／ <strong>後門 6 台</strong>），無縫銜接回男女宿最後一哩路。
+          </p>
+        </div>
+      </div>
+
+      <!-- Dynamic Split Comparison Table -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
+        <div class="lg:col-span-2 overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200">
+              <tr>
+                <th class="py-3 px-4">搭乘方式</th>
+                <th class="py-3 px-4">預估總車資</th>
+                <th class="py-3 px-4">每人分攤</th>
+                <th class="py-3 px-4">相較單人省幅</th>
+              </tr>
+            </thead>
+            <tbody id="split-table-body" class="divide-y divide-slate-100">
+              <!-- Populated by JS -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Quick Action Card -->
+        <div class="rounded-xl bg-gradient-to-br from-navy to-[#183b68] text-white p-5 flex flex-col justify-between gap-4">
+          <div>
+            <p class="text-xs text-teal-200 font-semibold">AI 最佳行動建議</p>
+            <h3 id="best-action-title" class="text-lg font-bold mt-1">加入 ±15 分鐘拼車池</h3>
+            <p id="best-action-desc" class="text-xs text-slate-200 mt-2 leading-relaxed">
+              系統即時比對桃園跳表與深夜浮動區間，湊滿 4 人可固定省下 75% 車資，不讓單人負擔天價叫車。
+            </p>
+          </div>
+          <div class="space-y-2">
+            <button
+              id="btn-join-pool"
+              type="button"
+              class="w-full py-2.5 px-4 rounded-xl bg-tealaccent hover:bg-teal-600 text-white font-bold text-sm shadow transition cursor-pointer"
+            >
+              加入 ±15 分鐘配對池
+            </button>
+            <p id="budget-fit-note" class="text-[11px] text-center text-teal-200"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Live Matching Pool & Mini Chat -->
+    <section id="matching-pool" class="bg-white rounded-2xl card-shadow border border-slate-200/80 p-5 sm:p-6 space-y-5 scroll-mt-20">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+        <div>
+          <span class="text-xs font-semibold uppercase tracking-wider text-techblue">Step 03｜即時配對池與臨時群組</span>
+          <h2 class="text-lg sm:text-xl font-bold text-navy mt-0.5">±15 分鐘動態時間窗配對池（Demo 模擬）</h2>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-sim-4th"
+            type="button"
+            class="px-4 py-2 rounded-xl bg-tealaccent hover:bg-teal-600 text-white text-xs sm:text-sm font-bold shadow transition cursor-pointer"
+          >
+            ＋ 模擬第 4 位同學加入
+          </button>
+          <button
+            id="btn-reset-demo"
+            type="button"
+            class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition cursor-pointer"
+          >
+            重設 Demo
+          </button>
+        </div>
+      </div>
+
+      <!-- Progress Bar -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between text-sm">
+          <span class="font-semibold text-navy">目前配對進度：<span id="pool-count-text" class="text-techblue font-bold">3 / 4 人</span></span>
+          <span id="pool-status-badge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">
+            等待最後 1 位夥伴（最長等待 10 分鐘）
+          </span>
+        </div>
+        <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+          <div id="pool-progress-bar" class="h-full bg-gradient-to-r from-techblue to-tealaccent transition-all duration-500 rounded-full" style="width: 75%;"></div>
+        </div>
+      </div>
+
+      <!-- Pool Members Grid -->
+      <div id="pool-members-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <!-- Populated by JS -->
+      </div>
+
+      <!-- Matched Celebration Card & Mini Group Chat (Hidden until 4/4) -->
+      <div id="matched-card" class="hidden animate-fade-up rounded-2xl border-2 border-tealaccent bg-teal-50/40 overflow-hidden">
+        <div class="bg-gradient-to-r from-tealaccent to-techblue text-white px-5 py-4 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center text-lg font-bold">✓</div>
+            <div>
+              <h3 class="text-base sm:text-lg font-bold">已成團！自動建立臨時拼車群組</h3>
+              <p class="text-xs text-teal-100">全部成員皆已通過中大 @office365.ncu.edu.tw 實名驗證</p>
+            </div>
+          </div>
+          <span class="text-xs bg-white/20 px-3 py-1 rounded-full font-semibold">群組 ID：#NCU-2250-A4</span>
+        </div>
+
+        <div class="p-5 grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <!-- Meeting Point & Check-in Info -->
+          <div class="space-y-4">
+            <div class="bg-white rounded-xl p-4 border border-teal-200/80 space-y-2.5 text-sm">
+              <div class="flex items-start gap-2.5">
+                <span class="text-tealaccent font-bold shrink-0">📍 集合地點</span>
+                <span id="matched-meeting-point" class="font-semibold text-navy">高鐵桃園站 5 號出口（計程車排班區旁監視器亮處）</span>
+              </div>
+              <div class="flex items-start gap-2.5">
+                <span class="text-tealaccent font-bold shrink-0">💰 預估車資</span>
+                <span id="matched-cost-range" class="font-semibold text-navy">每人約 75–130 元（固定省下 75%）</span>
+              </div>
+              <div class="flex items-start gap-2.5">
+                <span class="text-tealaccent font-bold shrink-0">🛡️ 兜底說明</span>
+                <span class="text-slate-600 text-xs">已於 10 分鐘動態時間窗內滿團；若出發前臨時有人取消，系統將自動顯示 3 人分攤或機捷轉乘備案。</span>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3">
+              <button
+                id="btn-checkin"
+                type="button"
+                class="flex-1 py-3 px-4 rounded-xl bg-navy hover:bg-techblue text-white font-bold text-sm shadow transition cursor-pointer"
+              >
+                出發前 5 分鐘二次確認（點擊簽到）
+              </button>
+              <span id="checkin-status" class="text-xs font-semibold px-3 py-2 rounded-lg bg-amber-100 text-amber-800">
+                尚未簽到
+              </span>
+            </div>
+          </div>
+
+          <!-- Lightweight Mini Group Chat Box -->
+          <div class="bg-white rounded-xl border border-slate-200 flex flex-col h-64 overflow-hidden">
+            <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs font-semibold text-slate-600">
+              <span>臨時加密聊天室（4 位同校成員在線）</span>
+              <span class="inline-flex items-center gap-1 text-tealaccent">
+                <span class="w-2 h-2 rounded-full bg-tealaccent animate-pulse"></span> 即時連線
+              </span>
+            </div>
+            <div id="chat-messages" class="flex-1 p-3 overflow-y-auto chat-scroll space-y-2 text-xs sm:text-sm">
+              <!-- Populated by JS -->
+            </div>
+            <form id="chat-form" class="p-2 border-t border-slate-200 flex gap-2 bg-slate-50">
+              <input
+                id="chat-input"
+                type="text"
+                placeholder="輸入訊息給同車夥伴（例如：我穿黑色外套在 5 號出口）..."
+                class="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-techblue text-xs sm:text-sm"
+              />
+              <button type="submit" class="px-4 py-2 rounded-lg bg-techblue hover:bg-[#0063b1] text-white font-semibold text-xs sm:text-sm transition cursor-pointer">
+                傳送
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Hotspot Dashboard -->
+    <section id="hotspot-dashboard" class="bg-navy text-white rounded-2xl card-shadow overflow-hidden scroll-mt-20">
+      <div class="px-5 sm:px-6 py-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span class="text-xs font-semibold uppercase tracking-wider text-amber-400">Step 04｜校園缺車熱點預測儀表板</span>
+          <h2 class="text-lg sm:text-xl font-bold mt-0.5">週一至週日尖離峰需求與車隊調度預警（示意數據）</h2>
+        </div>
+        <span class="text-xs bg-white/10 px-3 py-1 rounded-full text-slate-200">監測範圍：高鐵桃園站 ↔ 中大前／後門</span>
+      </div>
+
+      <div class="p-5 sm:p-6 space-y-6">
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="rounded-xl bg-white/5 border border-white/10 p-4">
+            <p class="text-xs text-slate-300">週日深夜返校峰值</p>
+            <p class="text-2xl sm:text-3xl font-extrabold text-rose-400 mt-1">164 <span class="text-xs font-normal text-slate-300">人次/hr</span></p>
+          </div>
+          <div class="rounded-xl bg-white/5 border border-white/10 p-4">
+            <p class="text-xs text-slate-300">尖峰預估成團率</p>
+            <p class="text-2xl sm:text-3xl font-extrabold text-teal-300 mt-1">86.4%</p>
+          </div>
+          <div class="rounded-xl bg-white/5 border border-white/10 p-4">
+            <p class="text-xs text-slate-300">單學期預估省下</p>
+            <p class="text-2xl sm:text-3xl font-extrabold text-amber-300 mt-1">20 <span class="text-sm font-bold">萬元+</span></p>
+          </div>
+          <div class="rounded-xl bg-white/5 border border-white/10 p-4">
+            <p class="text-xs text-slate-300">單學期預估減碳</p>
+            <p class="text-2xl sm:text-3xl font-extrabold text-sky-300 mt-1">1.2 <span class="text-xs font-normal text-slate-300">公噸 CO₂e</span></p>
+          </div>
+        </div>
+
+        <!-- Chart Container -->
+        <div class="bg-[#0B1E38] rounded-xl border border-white/10 p-4 sm:p-5">
+          <div class="relative w-full h-72 sm:h-80">
+            <canvas id="hotspotChart"></canvas>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-3 text-center">
+            * 虛線門檻（80 人次/hr）代表觸發「特約車隊定點調度預警線」；週五離校尖峰（138 人次）與週日深夜返校（164 人次）皆會提前 24 小時預警派車。
+          </p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-slate-200 mt-8">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <p class="font-semibold text-navy">NCU SmartGo｜114206501 王禹晴 ・ 114206506 林佩臻｜初步成品 Demo 版</p>
+      <p>資料參考：國立中央大學大眾運輸資訊、LINE GO 2026 桃園計程車費率指南（前端模擬展示用）</p>
+    </div>
+  </footer>
+
+  <!-- Interactive Application Logic -->
+  <script>
+    // --- State Management ---
+    const ROUTES = {
+      'hsr-back': {
+        label: '高鐵桃園站 ↔ 中大後門',
+        busName: '172 / 173 公車（全票 24 元）',
+        busFare: 24,
+        taxiMin: 300,
+        taxiMid: 350,
+        taxiMax: 520,
+        meetingPoint: '高鐵桃園站 5 號出口（計程車排班區旁監視器亮處）',
+      },
+      'hsr-front': {
+        label: '高鐵桃園站 ↔ 中大前門',
+        busName: '172 / 173 公車（全票 24 元）',
+        busFare: 24,
+        taxiMin: 300,
+        taxiMid: 350,
+        taxiMax: 520,
+        meetingPoint: '高鐵桃園站 5 號出口（計程車排班區旁監視器亮處）',
+      },
+      'zhongli-front': {
+        label: '中壢火車站 ↔ 中大前門',
+        busName: '132 / 133 公車（全票 18 元）',
+        busFare: 18,
+        taxiMin: 150,
+        taxiMid: 200,
+        taxiMax: 260,
+        meetingPoint: '中壢火車站前站指定亮處（超商門口監視器區）',
+      },
+    };
+
+    const DEFAULT_MOCK_MEMBERS = [
+      { id: 1, email: '113***@office365.ncu.edu.tw', time: '22:48', tag: '已驗證・限同性別', isUser: false },
+      { id: 2, email: '112***@office365.ncu.edu.tw', time: '22:52', tag: '已驗證・有大行李', isUser: false },
+      { id: 3, email: '114***@office365.ncu.edu.tw', time: '22:55', tag: '已驗證・限同性別', isUser: false },
+    ];
+
+    const DEFAULT_CHAT = [
+      { sender: '系統通知', text: '已為 4 位同學建立實名臨時群組，請於集合點會合並核對車牌末三碼。', isSystem: true },
+      { sender: '113***@office365.ncu.edu.tw', text: '嗨大家！我已經在 5 號出口旁亮處了～', isSystem: false },
+    ];
+
+    let poolMembers = [];
+    let chatMessages = [];
+    let isCheckedIn = false;
+    let userJoined = false;
+
+    // --- DOM Elements ---
+    const nlInput = document.getElementById('nl-input');
+    const btnAnalyze = document.getElementById('btn-analyze');
+    const routeSelect = document.getElementById('route-select');
+    const timeInput = document.getElementById('time-input');
+    const budgetInput = document.getElementById('budget-input');
+    const prefSameGender = document.getElementById('pref-same-gender');
+    const prefLuggage = document.getElementById('pref-luggage');
+
+    const parsedSummaryBadge = document.getElementById('parsed-summary-badge');
+    const modeBanner = document.getElementById('mode-banner');
+    const gateNotice = document.getElementById('gate-notice');
+    const splitTableBody = document.getElementById('split-table-body');
+    const bestActionTitle = document.getElementById('best-action-title');
+    const bestActionDesc = document.getElementById('best-action-desc');
+    const budgetFitNote = document.getElementById('budget-fit-note');
+    const btnJoinPool = document.getElementById('btn-join-pool');
+
+    const poolCountText = document.getElementById('pool-count-text');
+    const poolStatusBadge = document.getElementById('pool-status-badge');
+    const poolProgressBar = document.getElementById('pool-progress-bar');
+    const poolMembersGrid = document.getElementById('pool-members-grid');
+    const btnSim4th = document.getElementById('btn-sim-4th');
+    const btnResetDemo = document.getElementById('btn-reset-demo');
+    const matchedCard = document.getElementById('matched-card');
+    const matchedMeetingPoint = document.getElementById('matched-meeting-point');
+    const matchedCostRange = document.getElementById('matched-cost-range');
+    const btnCheckin = document.getElementById('btn-checkin');
+    const checkinStatus = document.getElementById('checkin-status');
+    const chatMessagesEl = document.getElementById('chat-messages');
+    const chatForm = document.getElementById('chat-form');
+    const chatInput = document.getElementById('chat-input');
+
+    // --- Toast Utility (Replaces alert) ---
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const bg = type === 'success' ? 'bg-tealaccent' : type === 'warn' ? 'bg-amber-600' : 'bg-navy';
+      el.className = `${bg} text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl shadow-lg animate-fade-up pointer-events-auto`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.3s ease';
+        setTimeout(() => el.remove(), 300);
+      }, 2800);
+    }
+
+    // --- Storage Helpers ---
+    function saveState() {
+      try {
+        localStorage.setItem('ncu_smartgo_pool', JSON.stringify(poolMembers));
+        localStorage.setItem('ncu_smartgo_chat', JSON.stringify(chatMessages));
+        localStorage.setItem('ncu_smartgo_checkedin', JSON.stringify(isCheckedIn));
+      } catch (e) {
+        // Ignore storage errors in restricted contexts
+      }
+    }
+
+    function loadState() {
+      try {
+        const savedPool = localStorage.getItem('ncu_smartgo_pool');
+        const savedChat = localStorage.getItem('ncu_smartgo_chat');
+        const savedCheckin = localStorage.getItem('ncu_smartgo_checkedin');
+        poolMembers = savedPool ? JSON.parse(savedPool) : JSON.parse(JSON.stringify(DEFAULT_MOCK_MEMBERS));
+        chatMessages = savedChat ? JSON.parse(savedChat) : JSON.parse(JSON.stringify(DEFAULT_CHAT));
+        isCheckedIn = savedCheckin ? JSON.parse(savedCheckin) : false;
+      } catch (e) {
+        poolMembers = JSON.parse(JSON.stringify(DEFAULT_MOCK_MEMBERS));
+        chatMessages = JSON.parse(JSON.stringify(DEFAULT_CHAT));
+        isCheckedIn = false;
+      }
+    }
+
+    // --- Natural Language Rule-Based Parser ---
+    function parseNaturalLanguage(text) {
+      // Extract time (HH:MM)
+      const timeMatch = text.match(/([01]?\d|2[0-3])[:：點]([0-5]\d)?/);
+      if (timeMatch) {
+        const hh = String(timeMatch[1]).padStart(2, '0');
+        const mm = timeMatch[2] ? String(timeMatch[2]).padStart(2, '0') : '00';
+        timeInput.value = `${hh}:${mm}`;
+      }
+
+      // Extract route
+      if (text.includes('中壢')) {
+        routeSelect.value = 'zhongli-front';
+      } else if (text.includes('後門')) {
+        routeSelect.value = 'hsr-back';
+      } else if (text.includes('高鐵') || text.includes('前門')) {
+        routeSelect.value = 'hsr-front';
+      }
+
+      // Extract budget
+      const budgetMatch = text.match(/預算[^\d]*(\d{2,3})|(\d{2,3})\s*元/);
+      if (budgetMatch) {
+        budgetInput.value = Number(budgetMatch[1] || budgetMatch[2]);
+      }
+
+      // Extract preferences
+      prefSameGender.checked = text.includes('同性') || text.includes('女生') || text.includes('男生');
+      prefLuggage.checked = text.includes('行李') || text.includes('箱');
+    }
+
+    // --- Render Section 2: Result & Split Table ---
+    function renderResults() {
+      const routeKey = routeSelect.value;
+      const route = ROUTES[routeKey];
+      const timeStr = timeInput.value || '22:50';
+      const budget = Number(budgetInput.value) || 150;
+      const sameGender = prefSameGender.checked;
+      const hasLuggage = prefLuggage.checked;
+
+      const [hh, mm] = timeStr.split(':').map(Number);
+      const totalMinutes = hh * 60 + mm;
+      const isLateNight = totalMinutes >= 21 * 60 + 30 || totalMinutes < 6 * 60;
+      const isGateControlled = totalMinutes >= 22 * 60 + 30 || totalMinutes < 6 * 60;
+
+      // Update summary badge
+      const prefs = [];
+      if (sameGender) prefs.push('限同性別');
+      if (hasLuggage) prefs.push('有大行李');
+      parsedSummaryBadge.textContent = `已解析：${timeStr}｜${route.label}｜預算 ≤ ${budget} 元${prefs.length ? '｜' + prefs.join('、') : ''}`;
+
+      // Mode Banner
+      if (!isLateNight) {
+        modeBanner.className = 'rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border bg-emerald-50 border-emerald-200 text-emerald-950';
+        modeBanner.innerHTML = `
+          <div>
+            <p class="font-bold text-sm sm:text-base">公車正常營運中｜優先推薦大眾運輸</p>
+            <p class="text-xs sm:text-sm text-emerald-800 mt-0.5">系統偵測目前為白天營運時段，推薦搭乘 <strong>${route.busName}</strong>（最省錢選擇）；若趕時間或拖大行李也可參考下方拼車分攤表。</p>
+          </div>
+          <span class="px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-bold shrink-0 self-start sm:self-center">建議公車 ${route.busFare} 元</span>
+        `;
+        bestActionTitle.textContent = `搭乘 ${route.busName}`;
+        bestActionDesc.textContent = `目前在預算 ${budget} 元內最划算！若不想等公車，也可直接點選下方加入 ±15 分鐘拼車池。`;
+      } else {
+        modeBanner.className = 'rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border bg-amber-50 border-amber-200 text-amber-950';
+        modeBanner.innerHTML = `
+          <div>
+            <p class="font-bold text-sm sm:text-base">末班公車已過｜啟動無公車備援引擎</p>
+            <p class="text-xs sm:text-sm text-amber-800 mt-0.5">偵測 ${timeStr} 已無一般公車可搭，立即比對桃園跳表（約 ${route.taxiMin}–${route.taxiMid} 元）與深夜浮動區間（最高約 ${route.taxiMax} 元），建議 4 人合乘分攤。</p>
+          </div>
+          <span class="px-3 py-1 rounded-full bg-amber-600 text-white text-xs font-bold shrink-0 self-start sm:self-center">4 人拼車省 75%</span>
+        `;
+        bestActionTitle.textContent = '加入 ±15 分鐘 4 人拼車池';
+        bestActionDesc.textContent = `無論當下費率如何浮動（${route.taxiMin}–${route.taxiMax} 元），4 人拼車都能固定省下 75% 車資。`;
+      }
+
+      // Gate notice (>= 22:30 or < 06:00)
+      if (isGateControlled) {
+        gateNotice.classList.remove('hidden');
+      } else {
+        gateNotice.classList.add('hidden');
+      }
+
+      // Build Split Table
+      const p4Min = Math.round(route.taxiMin / 4);
+      const p4Max = Math.round(route.taxiMax / 4);
+      const p3Min = Math.round(route.taxiMin / 3);
+      const p3Max = Math.round(route.taxiMax / 3);
+      const p2Min = Math.round(route.taxiMin / 2);
+      const p2Max = Math.round(route.taxiMax / 2);
+
+      const rows = [
+        {
+          mode: '單人叫車（對照組）',
+          total: `${route.taxiMin}–${route.taxiMax} 元`,
+          perPerson: `${route.taxiMin}–${route.taxiMax} 元`,
+          save: '—',
+          highlight: false,
+        },
+        {
+          mode: '2 人彈性成團',
+          total: `${route.taxiMin}–${route.taxiMax} 元`,
+          perPerson: `${p2Min}–${p2Max} 元`,
+          save: '省 50%',
+          highlight: false,
+        },
+        {
+          mode: '3 人成團',
+          total: `${route.taxiMin}–${route.taxiMax} 元`,
+          perPerson: `${p3Min}–${p3Max} 元`,
+          save: '省 67%',
+          highlight: false,
+        },
+        {
+          mode: '4 人合法計程車拼車（最推薦）',
+          total: `${route.taxiMin}–${route.taxiMax} 元`,
+          perPerson: `${p4Min}–${p4Max} 元`,
+          save: '固定省 75%',
+          highlight: true,
+        },
+      ];
+
+      splitTableBody.innerHTML = rows.map(r => `
+        <tr class="${r.highlight ? 'bg-teal-50/80 font-bold text-navy' : 'text-slate-700 hover:bg-slate-50'}">
+          <td class="py-3 px-4">${r.mode}${r.highlight ? ' <span class="ml-1 inline-block text-[10px] px-2 py-0.5 rounded-full bg-tealaccent text-white">AI 首選</span>' : ''}</td>
+          <td class="py-3 px-4">${r.total}</td>
+          <td class="py-3 px-4 ${r.highlight ? 'text-tealaccent text-base' : ''}">${r.perPerson}</td>
+          <td class="py-3 px-4 ${r.highlight ? 'text-tealaccent' : ''}">${r.save}</td>
+        </tr>
+      `).join('');
+
+      // Budget fit note
+      if (budget >= p4Max) {
+        budgetFitNote.textContent = `✓ 4 人拼車最高 ${p4Max} 元，完全符合您的預算（≤ ${budget} 元）`;
+      } else if (budget >= p4Min) {
+        budgetFitNote.textContent = `△ 跳表拼車約 ${p4Min} 元符合預算（若遇深夜浮動最高 ${p4Max} 元）`;
+      } else {
+        budgetFitNote.textContent = `提醒：${budget} 元低於拼車均價，建議白天搭公車或微調預算上限`;
+      }
+
+      // Update matched card route info
+      matchedMeetingPoint.textContent = route.meetingPoint;
+      matchedCostRange.textContent = `每人約 ${p4Min}–${p4Max} 元（固定省下 75%）`;
+    }
+
+    // --- Render Section 3: Matching Pool & Chat ---
+    function renderPool() {
+      const count = poolMembers.length;
+      const pct = Math.min(100, Math.round((count / 4) * 100));
+      poolCountText.textContent = `${count} / 4 人`;
+      poolProgressBar.style.width = `${pct}%`;
+
+      if (count >= 4) {
+        poolStatusBadge.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-teal-100 text-teal-800';
+        poolStatusBadge.textContent = '已滿團！臨時群組已自動開啟';
+        btnSim4th.disabled = true;
+        btnSim4th.classList.add('opacity-50', 'cursor-not-allowed');
+        matchedCard.classList.remove('hidden');
+      } else {
+        poolStatusBadge.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800';
+        poolStatusBadge.textContent = `等待最後 ${4 - count} 位夥伴（最長等待 10 分鐘）`;
+        btnSim4th.disabled = false;
+        btnSim4th.classList.remove('opacity-50', 'cursor-not-allowed');
+        matchedCard.classList.add('hidden');
+      }
+
+      // Member Cards (4 slots)
+      let cardsHtml = '';
+      for (let i = 0; i < 4; i++) {
+        const m = poolMembers[i];
+        if (m) {
+          cardsHtml += `
+            <div class="rounded-xl border ${m.isUser ? 'border-tealaccent bg-teal-50/40' : 'border-slate-200 bg-slate-50'} p-3.5 flex items-center gap-3 animate-fade-up">
+              <div class="w-9 h-9 rounded-full ${m.isUser ? 'bg-tealaccent' : 'bg-navy'} text-white flex items-center justify-center font-bold text-xs shrink-0">
+                ${i + 1}
+              </div>
+              <div class="min-w-0">
+                <p class="text-xs font-bold text-navy truncate">${m.email}</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">到站：${m.time}｜${m.tag}</p>
+              </div>
+            </div>
+          `;
+        } else {
+          cardsHtml += `
+            <div class="rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/50 p-3.5 flex items-center justify-center text-xs text-slate-400 h-[66px]">
+              等待第 ${i + 1} 位同學加入中...
+            </div>
+          `;
+        }
+      }
+      poolMembersGrid.innerHTML = cardsHtml;
+
+      // Check-in Status
+      if (isCheckedIn) {
+        checkinStatus.className = 'text-xs font-semibold px-3 py-2 rounded-lg bg-teal-100 text-teal-800';
+        checkinStatus.textContent = '✓ 已確認出發（信用紀錄良好）';
+        btnCheckin.textContent = '已完成二次確認簽到';
+        btnCheckin.classList.remove('bg-navy', 'hover:bg-techblue');
+        btnCheckin.classList.add('bg-tealaccent');
+      } else {
+        checkinStatus.className = 'text-xs font-semibold px-3 py-2 rounded-lg bg-amber-100 text-amber-800';
+        checkinStatus.textContent = '尚未簽到';
+        btnCheckin.textContent = '出發前 5 分鐘二次確認（點擊簽到）';
+        btnCheckin.classList.add('bg-navy', 'hover:bg-techblue');
+        btnCheckin.classList.remove('bg-tealaccent');
+      }
+    }
+
+    function renderChat() {
+      chatMessagesEl.innerHTML = chatMessages.map(msg => {
+        if (msg.isSystem) {
+          return `
+            <div class="text-center">
+              <span class="inline-block bg-slate-100 text-slate-500 text-[11px] px-3 py-1 rounded-full">${msg.text}</span>
+            </div>
+          `;
+        }
+        const isMe = msg.isMe;
+        return `
+          <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'}">
+            <span class="text-[10px] text-slate-400 mb-0.5">${msg.sender}</span>
+            <div class="max-w-[85%] px-3 py-1.5 rounded-xl ${isMe ? 'bg-techblue text-white' : 'bg-slate-100 text-slate-800'}">
+              ${msg.text}
+            </div>
+          </div>
+        `;
+      }).join('');
+      chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    }
+
+    // --- Event Listeners ---
+    document.querySelectorAll('.sample-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        nlInput.value = chip.dataset.text;
+        parseNaturalLanguage(chip.dataset.text);
+        renderResults();
+        showToast('已套用範例並重新計算方案', 'info');
+      });
+    });
+
+    btnAnalyze.addEventListener('click', () => {
+      parseNaturalLanguage(nlInput.value);
+      renderResults();
+      document.getElementById('result-section').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      showToast('AI 解析完成，已更新動態拆帳表', 'success');
+    });
+
+    [routeSelect, timeInput, budgetInput, prefSameGender, prefLuggage].forEach(el => {
+      el.addEventListener('change', renderResults);
+    });
+
+    btnJoinPool.addEventListener('click', () => {
+      document.getElementById('matching-pool').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (poolMembers.length >= 4) {
+        showToast('配對池已滿 4 人，請查看下方集合卡！', 'success');
+      } else {
+        showToast('已為您定位到即時配對池，可點擊「模擬第 4 位同學加入」測試成團', 'info');
+      }
+    });
+
+    btnSim4th.addEventListener('click', () => {
+      if (poolMembers.length < 4) {
+        poolMembers.push({
+          id: 4,
+          email: '114***@office365.ncu.edu.tw（您）',
+          time: timeInput.value || '22:50',
+          tag: prefSameGender.checked ? '已驗證・限同性別' : '已驗證・不限性別',
+          isUser: true,
+        });
+        saveState();
+        renderPool();
+        showToast('🎉 湊滿 4 人！已自動建立臨時拼車群組', 'success');
+      }
+    });
+
+    btnResetDemo.addEventListener('click', () => {
+      poolMembers = JSON.parse(JSON.stringify(DEFAULT_MOCK_MEMBERS));
+      chatMessages = JSON.parse(JSON.stringify(DEFAULT_CHAT));
+      isCheckedIn = false;
+      saveState();
+      renderPool();
+      renderChat();
+      showToast('已重設為 3 / 4 人初始 Demo 狀態', 'info');
+    });
+
+    btnCheckin.addEventListener('click', () => {
+      isCheckedIn = true;
+      saveState();
+      renderPool();
+      showToast('✓ 已完成出發前 5 分鐘二次確認簽到', 'success');
+    });
+
+    chatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = chatInput.value.trim();
+      if (!text) return;
+      chatMessages.push({
+        sender: '我（114***@office365.ncu.edu.tw）',
+        text,
+        isSystem: false,
+        isMe: true,
+      });
+      chatInput.value = '';
+      saveState();
+      renderChat();
+    });
+
+    // --- Chart.js Hotspot Dashboard ---
+    function initChart() {
+      const ctx = document.getElementById('hotspotChart');
+      if (!ctx || typeof Chart === 'undefined') return;
+
+      const labels = ['週一', '週二', '週三', '週四', '週五\n(離校尖峰)', '週六', '週日\n(返校深夜)'];
+      const eveningData = [42, 38, 45, 48, 138, 76, 85];
+      const lateNightData = [28, 25, 30, 36, 95, 68, 164];
+      const thresholdData = Array(7).fill(80);
+
+      new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: labels.map(l => l.split('\n')),
+          datasets: [
+            {
+              label: '傍晚尖峰需求 (17:00–21:00)',
+              data: eveningData,
+              backgroundColor: '#38BDF8',
+              borderRadius: 6,
+              order: 2,
+            },
+            {
+              label: '深夜無公車缺口 (21:30–23:30)',
+              data: lateNightData,
+              backgroundColor: lateNightData.map(v => v >= 150 ? '#FB7185' : '#F59E0B'),
+              borderRadius: 6,
+              order: 2,
+            },
+            {
+              type: 'line',
+              label: '特約車隊定點調度預警線 (80 人次/hr)',
+              data: thresholdData,
+              borderColor: '#FACC15',
+              borderWidth: 2,
+              borderDash: [6, 6],
+              pointRadius: 0,
+              fill: false,
+              order: 1,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: {
+              labels: {
+                color: '#E2E8F0',
+                font: { family: '"Noto Sans TC", sans-serif', size: 12 },
+                usePointStyle: true,
+              },
+            },
+            tooltip: {
+              backgroundColor: '#0F2747',
+              titleColor: '#F8FAFC',
+              bodyColor: '#E2E8F0',
+              borderColor: 'rgba(255,255,255,0.2)',
+              borderWidth: 1,
+            },
+          },
+          scales: {
+            x: {
+              ticks: { color: '#CBD5E1', font: { family: '"Noto Sans TC", sans-serif' } },
+              grid: { display: false },
+            },
+            y: {
+              beginAtZero: true,
+              max: 190,
+              ticks: { color: '#94A3B8' },
+              grid: { color: 'rgba(255,255,255,0.08)' },
+              title: {
+                display: true,
+                text: '預估每小時需求（人次）',
+                color: '#CBD5E1',
+                font: { family: '"Noto Sans TC", sans-serif', size: 12 },
+              },
+            },
+          },
+        },
+      });
+    }
+
+    // --- Initialize App ---
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      renderResults();
+      renderPool();
+      renderChat();
+      initChart();
+    });
+  </script>
+</body>
+</html>
