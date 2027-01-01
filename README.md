@@ -4,6 +4,7 @@
 ## 分組專題｜NCU SmartGo 中大無車族 AI 智慧通勤管家
 組員：114206506 林佩臻、114206501 王禹晴
 - 互動網頁：[點我開啟網頁原型](https://lin21201.github.io/114206506-AI-/topic1-smartgo/)
+- 作品說明：
 - 簡報檔案：`topic1-smartgo/NCU_SmartGo_簡報.pdf`
 
 ## 個人專題｜2026 AI創意校園形象英文海報設計競賽 
